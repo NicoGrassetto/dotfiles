@@ -76,7 +76,7 @@ if [[ ! -d "$HOME/.config/nvim" ]]; then
   rm -rf "$HOME/.config/nvim/.git"
 fi
 
-mkdir -p "$HOME/.config/nvim/lua/plugins"
+mkdir -p "$HOME/.config/nvim/lua/config" "$HOME/.config/nvim/lua/plugins"
 cat > "$HOME/.config/nvim/lua/plugins/rose-pine.lua" <<'EOF'
 return {
   {
@@ -105,8 +105,6 @@ EOF
 
 cat > "$HOME/.config/nvim/lua/plugins/markdown.lua" <<'EOF'
 return {
-  { import = "lazyvim.plugins.extras.formatting.prettier" },
-  { import = "lazyvim.plugins.extras.lang.yaml" },
   {
     "nvim-treesitter/nvim-treesitter",
     init = function()
@@ -148,6 +146,23 @@ return {
 }
 EOF
 
+cat > "$HOME/.config/nvim/lua/config/autoreload.lua" <<'EOF'
+vim.opt.autoread = true
+
+vim.fn.timer_start(1000, function()
+  if vim.fn.mode() == "n" and vim.fn.getcmdwintype() == "" then
+    vim.cmd.checktime()
+  end
+end, { ["repeat"] = -1 })
+EOF
+
+if ! grep -Fqs 'require("config.autoreload")' "$HOME/.config/nvim/lua/config/autocmds.lua"; then
+  cat >> "$HOME/.config/nvim/lua/config/autocmds.lua" <<'EOF'
+
+require("config.autoreload")
+EOF
+fi
+
 if ! grep -Fqs 'local function open_explorer()' "$HOME/.config/nvim/lua/config/autocmds.lua"; then
   cat >> "$HOME/.config/nvim/lua/config/autocmds.lua" <<'EOF'
 
@@ -164,6 +179,34 @@ else
 end
 EOF
 fi
+
+nvim --headless -u NONE -l - <<'EOF'
+local path = vim.env.HOME .. "/.config/nvim/lua/config/lazy.lua"
+local lines = vim.fn.readfile(path)
+local content = table.concat(lines, "\n")
+local to_add = {}
+
+for _, extra in ipairs({
+  "lazyvim.plugins.extras.formatting.prettier",
+  "lazyvim.plugins.extras.lang.yaml",
+}) do
+  if not content:find(extra, 1, true) then
+    table.insert(to_add, ('    { import = %q },'):format(extra))
+  end
+end
+
+if #to_add > 0 then
+  for i, line in ipairs(lines) do
+    if line:find('import = "lazyvim.plugins"', 1, true) then
+      for j, entry in ipairs(to_add) do
+        table.insert(lines, i + j, entry)
+      end
+      vim.fn.writefile(lines, path)
+      break
+    end
+  end
+end
+EOF
 
 nvim --headless -u NONE \
   "+lua local path = vim.fn.stdpath('config') .. '/lazyvim.json'; local data = vim.json.decode(table.concat(vim.fn.readfile(path), '\n')); local extra = 'lazyvim.plugins.extras.editor.fzf'; data.extras = data.extras or {}; if not vim.tbl_contains(data.extras, extra) then table.insert(data.extras, 1, extra) end; vim.fn.writefile({ vim.json.encode(data) }, path)" \
