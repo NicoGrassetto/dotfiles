@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 os="$(uname -s)"
 if [[ "$os" != "Darwin" && "$os" != "Linux" ]]; then
   echo "Unsupported operating system: $os" >&2
@@ -77,6 +79,8 @@ if [[ ! -d "$HOME/.config/nvim" ]]; then
 fi
 
 mkdir -p "$HOME/.config/nvim/lua/config" "$HOME/.config/nvim/lua/plugins"
+cp "$script_dir/lazy-lock.json" "$HOME/.config/nvim/lazy-lock.json"
+
 cat > "$HOME/.config/nvim/lua/plugins/rose-pine.lua" <<'EOF'
 return {
   {
@@ -206,11 +210,19 @@ if #to_add > 0 then
     end
   end
 end
-EOF
 
-nvim --headless -u NONE \
-  "+lua local path = vim.fn.stdpath('config') .. '/lazyvim.json'; local data = vim.json.decode(table.concat(vim.fn.readfile(path), '\n')); local extra = 'lazyvim.plugins.extras.editor.fzf'; data.extras = data.extras or {}; if not vim.tbl_contains(data.extras, extra) then table.insert(data.extras, 1, extra) end; vim.fn.writefile({ vim.json.encode(data) }, path)" \
-  +qa
+local extras_path = vim.env.HOME .. "/.config/nvim/lazyvim.json"
+local data = {}
+if vim.fn.filereadable(extras_path) == 1 then
+  data = vim.json.decode(table.concat(vim.fn.readfile(extras_path), "\n"))
+end
+local extra = "lazyvim.plugins.extras.editor.fzf"
+data.extras = data.extras or {}
+if not vim.tbl_contains(data.extras, extra) then
+  table.insert(data.extras, 1, extra)
+end
+vim.fn.writefile({ vim.json.encode(data) }, extras_path)
+EOF
 
 # tmux shortcuts
 # The default prefix is Ctrl+b: press and release it before the next key.
@@ -280,7 +292,12 @@ run '~/.tmux/plugins/tpm/tpm'
 EOF
 
 "$HOME/.tmux/plugins/tpm/bin/install_plugins"
-nvim --headless "+Lazy! sync" +qa
+# Startup may rewrite the lockfile when installing missing plugins.
+nvim --headless +qa
+cp "$script_dir/lazy-lock.json" "$HOME/.config/nvim/lazy-lock.json"
+nvim --headless "+Lazy! restore" \
+  "+lua for _, plugin in pairs(require('lazy.core.config').plugins) do if require('lazy.core.plugin').has_errors(plugin) then vim.cmd.cquit(1) end end" \
+  +qa
 
 
 # My wallpapers:
